@@ -400,7 +400,59 @@ na mensagem sanitizada, e um diagnóstico separado testa as três identidades
 individualmente, valida seus UUIDs e nunca chama RPCs do Control Plane nem
 imprime e-mail, senha, JWT ou corpo da resposta.
 
-Controles 6.4 ainda pendentes, sem repetir os ciclos já comprovados: idempotência/reentrega e recuperação após resposta incerta; falsificação/replay conflitante de digest/HEAD/identidade; revogação de policy concorrente com finish e mudança de policy_set forçando INCONCLUSIVE; remoção de membership com JWT ainda válido; negativas cross-project e escrita direta para as operações restantes; correction authorization/budget; e backup/restore pós-journal 50. Cada controle exige autorização separada. Não alterar as quatro fixtures já auditadas.
+Em 28/11/2026, o founder confirmou a execução operacional do gate de
+idempotência/reentrega. A auditoria administrativa independente somente leitura
+reconciliou journal e sequência em `55/true`, sem gaps, e inventário 5/5/5/5.
+A quinta fixture é única: submissão
+`8126a4b4-bc27-4934-a56f-b5a0850371b8`, contrato
+`89cb4fe4-a26c-4967-8e0e-f623e926423c` e run
+`e476988f-2ffa-49e0-b5b8-99ec7fc06c91`. O lease está `running`, fence 1,
+com um único attempt ativo; result, outcome e report permanecem nulos. Os
+eventos 51–55 são, em ordem, `task_approve_contract`, `task_submit`,
+`lease_claim`, `task_claim` e o `task_claim` da reentrega busy. Não houve segundo
+contrato, submissão, run, lease, attempt ou `lease_claim`; o replay divergente
+não deixou efeito durável. As quatro fixtures anteriores permanecem nos estados
+já auditados, não existem policies/corrections nem prepared transactions. Isso
+comprova o efeito durável único e a recuperação read-only após resposta perdida;
+não transforma ausência de resposta em autorização para gerar IDs novos.
+
+O kit seguinte foi preparado e publicado, mas **não executado no staging**.
+Ele parte obrigatoriamente de `55/true` e usa três fixtures independentes para
+separar os cenários. A fixture fonte termina `INCOMPLETE`, recebe confirmação do
+Reviewer A e origina duas policies humanas aprovadas. A fixture determinística
+faz claim com o primeiro policy_set, revoga a policy pelo Reviewer A durante o
+run e exige que um finish originalmente `VERIFIED` seja persistido como
+`INCONCLUSIVE`/`policy_set_changed`. A fixture concorrente faz claim com a
+segunda policy e usa barreira real para disputar `revoke_policy` do Reviewer A
+contra `finish` do Worker A no mesmo attempt/fence. Se revogação serializar
+primeiro, o resultado permitido é `INCONCLUSIVE`/`policy_set_changed`; se finish
+serializar primeiro, `VERIFIED` é permitido e a revogação posterior ainda deve
+deixar a policy em `revoked`. Em ambos os casos existe uma única conclusão e o
+journal final previsto é `75/true`.
+
+O preflight exige preservação integral das cinco fixtures, inventário 5/5/5/5,
+ausência inicial de policies/corrections, fingerprints dos dispatchers e IDs
+novos ausentes. Probes negativos exigem que Agent A não possa revogar policy e
+Worker A não possa aprová-la, sem eventos ou efeitos duráveis. Após o fechamento,
+um novo finish com a decisão revogada deve ser negado sem alteração. O postcheck
+exige duas policies revogadas, atores humanos corretos nos eventos de decisão,
+fence 1, attempts limpos, coerência entre ordem concorrente e resultado, journal
+75/true e preservação das cinco fixtures anteriores. O classificador cobre as
+duas ordens permitidas e rejeita combinações invertidas ou desconhecidas. O
+runner oferece testes separados de classificador, inicialização e invocação por
+processo filho em Windows PowerShell 5.1; credenciais são coletadas antes da
+janela do lease e respostas da corrida são persistidas somente como ação, HTTP e
+sucesso sanitizados. Qualquer falha após a primeira escrita interrompe o fluxo e
+executa somente reconciliação read-only. A execução real requer nova autorização
+específica.
+
+Controles 6.4 ainda pendentes, sem repetir os ciclos já comprovados:
+execução operacional do gate de revogação preparado acima;
+falsificação/replay conflitante de digest/HEAD/identidade; remoção de membership
+com JWT ainda válido; negativas cross-project e escrita direta para as operações
+restantes; correction authorization/budget; e backup/restore pós-journal 55.
+Cada controle exige autorização separada. Não alterar as cinco fixtures já
+auditadas.
 
 ### Papéis a comprovar com JWTs reais
 
