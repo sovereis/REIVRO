@@ -626,3 +626,14 @@ da referência efetivamente aprovada; nenhum merge é necessário para ler este 
 > arquitetura, mantenha Private Alpha bloqueada e use o guia pós-003 para
 > preparar a matriz de tarefas com identidades separadas. Auth e RLS legada foram
 > aprovados conforme relato do founder. A fronteira de tarefas permanece pendente.
+
+
+## 13. Missão 6.4 — kit pós-journal 55 (28/11/2026)
+
+**Status: kit preparado/publicado; execução hospedada NÃO autorizada.** Relato do operador: gate de idempotência passou com journal `55/true`, fence 1, receipt privado e cinco fixtures. A auditoria independente read-only publicada anteriormente cobriu `50/true`; esta sessão não acessou o PostgreSQL para confirmar diretamente o journal 55. Portanto, **não declarar auditoria independente pós-55 concluída**.
+
+Novo kit: [docs/REIVRO_6_4_POLICY_REVOCATION_GATE_KIT.md](docs/REIVRO_6_4_POLICY_REVOCATION_GATE_KIT.md). Inclui critérios para fechar a auditoria 55 sem escrita, fixtures independentes para revogação durante execução, disputa revogação/finish, alteração de policy_set com INCONCLUSIVE, matriz de permissões humanas e negação de reuso de decisão revogada. Preservar as cinco fixtures anteriores e não repetir idempotência.
+
+Teste de preparação offline: [ops/vercel-pilot/staging/Test-ReivroPolicyRevocationKitPreparation.ps1](ops/vercel-pilot/staging/Test-ReivroPolicyRevocationKitPreparation.ps1). Reutiliza classificador e -InitializationTest do gate validado. **Testes reais de PowerShell 5.1 e auditoria pós-55 permanecem pendentes no host do operador**; não afirmar PASS sem receipts. Nenhuma chamada operacional a staging foi iniciada nesta atualização.
+
+**Próxima sequência:** (1) auditoria read-only independente do journal 55, (2) testes offline PS5.1 e classificador, (3) revisão do contrato de policy_set e segurança humana, (4) solicitação de autorização operacional separada. Sem produção, deploy, novas despesas ou merge em main.
