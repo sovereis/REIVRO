@@ -533,6 +533,18 @@ ou evento de autorização de correção, journal 75/true, oito fixtures, quatro
 memberships e duas políticas revogadas. O gate hospedado permanece pendente
 de autorização operacional específica e deve usar fixture independente.
 
+O runner hospedado `Run-ReivroCorrectionBudgetGate.ps1` foi preparado.
+`-Review` percorre o carregamento do cliente compartilhado e o contrato
+de respostas sem rede. A fixture tem um contrato e três submissões
+encadeadas, com revisões e resultados INCOMPLETE explicitamente sintéticos.
+O Reviewer A autoriza duas vezes em pontos distintos da cadeia, o Agent A
+disputa o primeiro consumo por barreira e o Worker A conclui os três runs.
+O aceite exige um vencedor, replay exato sem efeito, rejeição de reúso e
+da terceira autorização, dois registros usados, atores e sujeitos dos
+15 eventos novos em ordem, fingerprint anterior preservado e 90/true.
+O recibo PLANNED é gravado antes da primeira RPC. Falha interrompe e
+reconcilia somente por leitura. Execução hospedada ainda não autorizada.
+
 ### Papéis a comprovar com JWTs reais
 
 | Sujeito | Deve permitir | Deve negar |
