@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Single-request Reviewer client for the REIVRO 6.5.1 synthetic fixture."""
 import argparse
-import getpass
 import hashlib
 import hmac
 import http.client
@@ -9,7 +8,7 @@ import json
 import re
 import ssl
 import sys
-import warnings
+from contextlib import contextmanager
 from pathlib import Path
 
 HOST = "lbklqqqbmeyseeccdqog.supabase.co"
@@ -62,11 +61,39 @@ def review_payload(path):
     return compact(obj), expected_digest
 
 
+@contextmanager
+def echo_disabled():
+    # a-Shell may expose stdin as a pipe. Avoid getpass's /dev/tty path and
+    # refuse to read anything unless the current terminal confirms echo is off.
+    try:
+        import termios
+        fd = sys.stdin.fileno()
+        if not sys.stdin.isatty():
+            raise GateError("Terminal sem TTY seguro; nenhuma credencial solicitada.")
+        original = termios.tcgetattr(fd)
+    except (ImportError, OSError, ValueError) as exc:
+        raise GateError("Controle de eco indisponível neste terminal.") from exc
+    no_echo = original[:]
+    no_echo[3] &= ~(termios.ECHO | termios.ECHONL)
+    try:
+        termios.tcsetattr(fd, termios.TCSAFLUSH, no_echo)
+        if termios.tcgetattr(fd)[3] & (termios.ECHO | termios.ECHONL):
+            raise GateError("O terminal não confirmou eco desativado.")
+        yield
+    except (termios.error, OSError) as exc:
+        raise GateError("Controle de eco indisponível neste terminal.") from exc
+    finally:
+        termios.tcsetattr(fd, termios.TCSANOW, original)
+
+
 def hidden(label):
-    # getpass must fail before falling back to echoed input on unsupported terminals.
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", getpass.GetPassWarning)
-        value = getpass.getpass(label)
+    with echo_disabled():
+        print(label, end="", file=sys.stderr, flush=True)
+        try:
+            line = sys.stdin.readline()
+        finally:
+            print(file=sys.stderr, flush=True)
+    value = line.removesuffix("\n").removesuffix("\r")
     if not value:
         raise GateError("Credencial vazia.")
     return value
@@ -102,12 +129,23 @@ def request_json(context, path, key, *, payload=None, token=None, rpc=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("request", type=Path)
+    parser.add_argument("request", type=Path, nargs="?")
+    parser.add_argument("--probe-input", action="store_true",
+                        help="Teste offline de eco com texto sintético, sem credenciais.")
     parser.add_argument("--expect-sha256", help="Hash guardado privadamente após a revisão.")
     parser.add_argument("--execute", action="store_true", help="Somente após autorização operacional.")
     args = parser.parse_args()
     phase = "revisão offline"
     try:
+        if args.probe_input:
+            if args.request or args.execute or args.expect_sha256:
+                raise GateError("Execute --probe-input sozinho.")
+            if hidden("Digite apenas o marcador sintético TESTE-INPUT-651: ") != "TESTE-INPUT-651":
+                raise GateError("Marcador de teste divergente.")
+            print("REVIEWER_INPUT_PROBE_PASS")
+            return 0
+        if args.request is None:
+            raise GateError("Informe o arquivo da solicitação.")
         payload, digest = review_payload(args.request)
         fingerprint = hashlib.sha256(payload).hexdigest()
         expected = args.expect_sha256
@@ -153,8 +191,6 @@ def main():
             raise GateError("Resposta de aprovação não corresponde ao contrato.")
         print(f"REVIEWER_APPROVAL_REPLY_PASS actor={REVIEWER} subject={CONTRACT} sha256={fingerprint}")
         return 0
-    except getpass.GetPassWarning:
-        print("FAIL terminal não suporta entrada oculta.", file=sys.stderr)
     except GateError as exc:
         print(f"FAIL {phase}: {exc}", file=sys.stderr)
     except (OSError, ValueError, http.client.HTTPException, EOFError, RecursionError, KeyboardInterrupt):
