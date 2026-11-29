@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$PrivateDirectory,
     [string]$PgBin,
-    [ValidateRange(1024,65535)][int]$LocalPort=55465
+    [ValidateRange(1024,65535)][int]$LocalPort=55465,
+    [switch]$PostJournal90
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -12,7 +13,8 @@ $loopback="host=127.0.0.1 port=$LocalPort user=postgres dbname=postgres sslmode=
 $certificate=Join-Path $HOME 'Downloads/prod-ca-2021.crt'
 if (-not (Test-Path -LiteralPath $certificate -PathType Leaf)) { throw 'Supabase CA certificate not found in Downloads.' }
 $caPath=(Resolve-Path -LiteralPath $certificate).Path
-$audit=Join-Path $PSScriptRoot 'audit_post_jwt_read_only.sql'
+$audit=if ($PostJournal90) { Join-Path $PSScriptRoot 'audit_post90_restore_read_only.sql' }
+       else { Join-Path $PSScriptRoot 'audit_post_jwt_read_only.sql' }
 if (-not (Test-Path -LiteralPath $PrivateDirectory -PathType Container)) { throw 'Private backup directory must exist.' }
 $PrivateDirectory=(Resolve-Path -LiteralPath $PrivateDirectory).Path
 if ((Split-Path $PrivateDirectory -Leaf) -ne 'REIVRO-Backups') { throw 'Select the existing encrypted REIVRO-Backups folder.' }
@@ -80,6 +82,20 @@ SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
 COMMIT;
 '@
 
+$cloudInventory=@'
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL timezone='UTC';
+SELECT encode(sha256(convert_to(jsonb_build_array(
+ (SELECT jsonb_agg(to_jsonb(t) ORDER BY (to_jsonb(t)::text COLLATE "C")) FROM reivro_cloud.task_contracts t),
+ (SELECT jsonb_agg(to_jsonb(t) ORDER BY (to_jsonb(t)::text COLLATE "C")) FROM reivro_cloud.task_submissions t),
+ (SELECT jsonb_agg(to_jsonb(t) ORDER BY (to_jsonb(t)::text COLLATE "C")) FROM reivro_cloud.runs t),
+ (SELECT jsonb_agg(to_jsonb(t) ORDER BY (to_jsonb(t)::text COLLATE "C")) FROM reivro_cloud.execution_leases t),
+ (SELECT jsonb_agg(to_jsonb(t) ORDER BY (to_jsonb(t)::text COLLATE "C")) FROM reivro_cloud.task_corrections t),
+ (SELECT jsonb_agg(to_jsonb(t) ORDER BY seq) FROM reivro_cloud.events t)
+)::text,'UTF8')),'hex');
+ROLLBACK;
+'@
+
 $root=Join-Path (Resolve-Path -LiteralPath $PrivateDirectory).Path ("reivro-staging-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8))
 $null=New-Item -ItemType Directory -Path $root
 $dump=Join-Path $root 'reivro-staging.dump'
@@ -95,6 +111,10 @@ try {
     $sourceVersion=Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$staging,'-c','SHOW server_version_num') -Connection Staging
     if ($sourceVersion -notmatch '^17\d{4}$') { throw 'Expected a PostgreSQL 17 staging source.' }
     $before=@(Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$staging,'-c',$inventory) -Connection Staging)
+    if ($PostJournal90) {
+        $cloudBefore=Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$staging,'-c',$cloudInventory) -Connection Staging
+        if ($cloudBefore -cnotmatch '^[0-9a-f]{64}$') { throw 'Unexpected Cloud fingerprint.' }
+    }
     if ($before.Count -lt 2 -or $before[0] -cnotmatch '^[0-9a-f]{64}$') { throw 'Unexpected source inventory.' }
     $dumpArgs=@('-w','--format=custom','--quote-all-identifiers','--strict-names','--lock-wait-timeout=5s','--no-publications','--no-subscriptions',
         '--schema=auth','--schema=reivro_cloud','--schema=reivro_checks_api','--schema=supabase_migrations',
@@ -113,6 +133,7 @@ try {
     Invoke-Pg $psql @('-X','-w','-v','ON_ERROR_STOP=1','-d',$staging,'-c',$probe,'-f',$audit) -Connection Staging
     $after=@(Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$staging,'-c',$inventory) -Connection Staging)
     if (Compare-Object $before $after -SyncWindow 0) { throw 'Source inventory changed during backup.' }
+    if ($PostJournal90 -and $cloudBefore -cne (Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$staging,'-c',$cloudInventory) -Connection Staging)) { throw 'Cloud changed during backup.' }
 
     $stagingPassword=$null
     $localPassword=Read-BackupPassword 'New temporary PostgreSQL password for the local rehearsal cluster'
@@ -139,9 +160,11 @@ try {
     Invoke-Pg $psql @('-X','-w','-v','ON_ERROR_STOP=1','-d',$loopback,'-f',$audit) -Connection Local
     $restored=@(Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$loopback,'-c',$inventory) -Connection Local)
     if (Compare-Object $before $restored -SyncWindow 0) { throw 'Restored Auth data or schema inventory differs.' }
+    if ($PostJournal90 -and $cloudBefore -cne (Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$loopback,'-c',$cloudInventory) -Connection Local)) { throw 'Restored Cloud fingerprint differs.' }
     $hash=(Get-FileHash -LiteralPath $dump -Algorithm SHA256).Hash.ToLowerInvariant()
     [pscustomobject]@{
         status='SELECTIVE_RESTORE_PASS'
+        checkpoint=if ($PostJournal90) { '90/true' } else { 'post-jwt' }
         source_server_version_num=$sourceVersion
         restore_server_version_num=$localIdentity[0]
         captured_utc=[DateTime]::UtcNow.ToString('o')

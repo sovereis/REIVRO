@@ -545,6 +545,23 @@ da terceira autorização, dois registros usados, atores e sujeitos dos
 O recibo PLANNED é gravado antes da primeira RPC. Falha interrompe e
 reconcilia somente por leitura. Execução hospedada ainda não autorizada.
 
+Em 29/11/2026 o operador confirmou o gate hospedado. A auditoria
+independente somente leitura confirmou journal contíguo 90/true.
+Nos eventos 76–90, o Reviewer A aprovou o contrato e autorizou duas
+correções, o Agent A registrou as três submissões e o Worker A registrou
+três lease_claim, três task_claim e três task_finish. As duas autorizações
+estão usadas e têm exatamente uma filha cada. O fingerprint protegido
+coincide com o de journal 75, incluindo as oito fixtures, as quatro
+memberships e as duas políticas. Os três novos runs terminaram
+INCOMPLETE, com outcome legado INCONCLUSIVE.
+
+Backup seletivo pós-90 preparado com `Backup-ReivroStaging.ps1 -PostJournal90`.
+Mantém a origem PostgreSQL 17 somente para leitura, restaura em um novo
+cluster PostgreSQL 19 em loopback e compara fingerprints Cloud/Auth na
+origem antes/depois e na restauração. Auditoria pós-90 aprovada na origem.
+A execução no Windows e o novo recibo SELECTIVE_RESTORE_PASS ainda estão
+pendentes. Manter os backups e recibos existentes sob custódia privada.
+
 ### Papéis a comprovar com JWTs reais
 
 | Sujeito | Deve permitir | Deve negar |
