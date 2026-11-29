@@ -82,19 +82,10 @@ SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
 COMMIT;
 '@
 
-$cloudInventory=@'
-BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
-SET LOCAL timezone='UTC';
-SELECT encode(sha256(convert_to(jsonb_build_array(
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY (to_jsonb(t)::text COLLATE "C")) FROM reivro_cloud.task_contracts t),
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY (to_jsonb(t)::text COLLATE "C")) FROM reivro_cloud.task_submissions t),
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY (to_jsonb(t)::text COLLATE "C")) FROM reivro_cloud.runs t),
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY (to_jsonb(t)::text COLLATE "C")) FROM reivro_cloud.execution_leases t),
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY (to_jsonb(t)::text COLLATE "C")) FROM reivro_cloud.task_corrections t),
- (SELECT jsonb_agg(to_jsonb(t) ORDER BY seq) FROM reivro_cloud.events t)
-)::text,'UTF8')),'hex');
-ROLLBACK;
-'@
+$cloudInventory=Join-Path $PSScriptRoot 'fingerprint_post90_cloud_read_only.sql'
+if ($PostJournal90 -and -not (Test-Path -LiteralPath $cloudInventory -PathType Leaf)) {
+    throw 'Post-journal 90 Cloud fingerprint SQL is missing.'
+}
 
 $root=Join-Path (Resolve-Path -LiteralPath $PrivateDirectory).Path ("reivro-staging-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8))
 $null=New-Item -ItemType Directory -Path $root
@@ -112,7 +103,7 @@ try {
     if ($sourceVersion -notmatch '^17\d{4}$') { throw 'Expected a PostgreSQL 17 staging source.' }
     $before=@(Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$staging,'-c',$inventory) -Connection Staging)
     if ($PostJournal90) {
-        $cloudBefore=Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$staging,'-c',$cloudInventory) -Connection Staging
+        $cloudBefore=Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$staging,'-f',$cloudInventory) -Connection Staging
         if ($cloudBefore -cnotmatch '^[0-9a-f]{64}$') { throw 'Unexpected Cloud fingerprint.' }
     }
     if ($before.Count -lt 2 -or $before[0] -cnotmatch '^[0-9a-f]{64}$') { throw 'Unexpected source inventory.' }
@@ -133,7 +124,7 @@ try {
     Invoke-Pg $psql @('-X','-w','-v','ON_ERROR_STOP=1','-d',$staging,'-c',$probe,'-f',$audit) -Connection Staging
     $after=@(Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$staging,'-c',$inventory) -Connection Staging)
     if (Compare-Object $before $after -SyncWindow 0) { throw 'Source inventory changed during backup.' }
-    if ($PostJournal90 -and $cloudBefore -cne (Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$staging,'-c',$cloudInventory) -Connection Staging)) { throw 'Cloud changed during backup.' }
+    if ($PostJournal90 -and $cloudBefore -cne (Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$staging,'-f',$cloudInventory) -Connection Staging)) { throw 'Cloud changed during backup.' }
 
     $stagingPassword=$null
     $localPassword=Read-BackupPassword 'New temporary PostgreSQL password for the local rehearsal cluster'
@@ -160,7 +151,7 @@ try {
     Invoke-Pg $psql @('-X','-w','-v','ON_ERROR_STOP=1','-d',$loopback,'-f',$audit) -Connection Local
     $restored=@(Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$loopback,'-c',$inventory) -Connection Local)
     if (Compare-Object $before $restored -SyncWindow 0) { throw 'Restored Auth data or schema inventory differs.' }
-    if ($PostJournal90 -and $cloudBefore -cne (Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$loopback,'-c',$cloudInventory) -Connection Local)) { throw 'Restored Cloud fingerprint differs.' }
+    if ($PostJournal90 -and $cloudBefore -cne (Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$loopback,'-f',$cloudInventory) -Connection Local)) { throw 'Restored Cloud fingerprint differs.' }
     $hash=(Get-FileHash -LiteralPath $dump -Algorithm SHA256).Hash.ToLowerInvariant()
     [pscustomobject]@{
         status='SELECTIVE_RESTORE_PASS'
