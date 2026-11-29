@@ -50,3 +50,16 @@ Uma sessão Agent com acesso ao Docker do host está fora dessa fronteira.
 Validação com humanos e máquinas independentes e JWTs reais, transporte
 ponta a ponta e confirmação de práticas operacionais ainda são pendentes.
 Private Alpha permanece bloqueada.
+
+### Reviewer em iPhone
+
+`reivro_reviewer_ios.py` usa apenas a biblioteca padrão Python. Copie o
+arquivo do commit revisado e o JSON `reviewer-approve-contract.json` para
+a pasta local da a-Shell. Rode
+`python3 reivro_reviewer_ios.py reviewer-approve-contract.json` em modo
+offline. Registre privadamente o hash canônico do cliente iOS. O modo
+operacional exige esse hash, confirmação REVIEW e Auth do Reviewer A
+via HTTPS validado. Entrada oculta indisponível encerra o cliente.
+O modo offline foi testado no ambiente de desenvolvimento, incluindo
+adulteração e hash divergente. A rodada no iPhone ainda precisa ser
+confirmada. Execução hospedada requer autorização específica.
