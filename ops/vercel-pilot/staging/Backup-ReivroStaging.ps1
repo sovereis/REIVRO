@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][string]$PrivateDirectory,
     [string]$PgBin,
     [ValidateRange(1024,65535)][int]$LocalPort=55465,
-    [switch]$PostJournal90
+    [switch]$PostJournal90,
+    [string]$ResumeArchiveDirectory
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -87,6 +88,28 @@ if ($PostJournal90 -and -not (Test-Path -LiteralPath $cloudInventory -PathType L
     throw 'Post-journal 90 Cloud fingerprint SQL is missing.'
 }
 
+$resume = -not [string]::IsNullOrWhiteSpace($ResumeArchiveDirectory)
+if ($resume) {
+    if (-not $PostJournal90) { throw 'Resume requires PostJournal90.' }
+    $prior = Get-Item -LiteralPath $ResumeArchiveDirectory
+    if (-not $prior.PSIsContainer -or $prior.Parent.FullName -ine $PrivateDirectory -or
+        $prior.Name -cnotmatch '^reivro-staging-\d{8}-\d{6}-[0-9a-f]{8}$' -or
+        ($prior.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected archive directory.' }
+    if (Test-Path -LiteralPath (Join-Path $prior.FullName 'receipt.json')) { throw 'Select the incomplete attempt.' }
+    $archive = Get-Item -LiteralPath (Join-Path $prior.FullName 'reivro-staging.dump')
+    $savedToc = Get-Item -LiteralPath (Join-Path $prior.FullName 'archive.toc.txt')
+    foreach ($file in @($archive,$savedToc)) {
+        if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $file.Length -le 0) {
+            throw 'Unexpected archive or TOC.'
+        }
+    }
+    Write-Host "Archive: $($archive.FullName)"
+    if ((Read-Host 'Type ORIGINAL-POST90 if this is the trusted dump from the interrupted run') -cne 'ORIGINAL-POST90') {
+        throw 'Archive provenance not confirmed.'
+    }
+    $sourceHash=(Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash
+    $priorToc=@(Get-Content -LiteralPath $savedToc.FullName)
+}
 $root=Join-Path (Resolve-Path -LiteralPath $PrivateDirectory).Path ("reivro-staging-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8))
 $null=New-Item -ItemType Directory -Path $root
 $dump=Join-Path $root 'reivro-staging.dump'
@@ -114,8 +137,19 @@ try {
         if ($table -cnotmatch '^[a-z_][a-z0-9_]*$') { throw 'Unexpected Auth table name.' }
         $dumpArgs+="--exclude-table-data=auth.$table"
     }
-    Invoke-Pg $pg_dump $dumpArgs -Connection Staging
+    if ($resume) {
+        Copy-Item -LiteralPath $archive.FullName -Destination $dump
+        if ((Get-FileHash -LiteralPath $dump -Algorithm SHA256).Hash -cne $sourceHash) { throw 'Archive copy hash mismatch.' }
+    } else {
+        Invoke-Pg $pg_dump $dumpArgs -Connection Staging
+    }
     $toc=@(Invoke-Pg $pg_restore @('--list',$dump))
+    if ($resume) {
+        if (($priorToc -join "`n") -cne ($toc -join "`n")) { throw 'Archive TOC differs from original run.' }
+        if (@($toc | Where-Object { $_ -match '^;\s+Dumped from database version:\s+17\.' }).Count -ne 1 -or
+            @($toc | Where-Object { $_ -match '^;\s+Dumped by pg_dump version:\s+19\.' }).Count -ne 1) { throw 'Unexpected archive versions.' }
+        Invoke-Pg $pg_restore @('--exit-on-error','-f','NUL',$dump)
+    }
     $authData=@($toc | Where-Object { $_ -match '\bTABLE DATA auth\s' })
     if ($authData.Count -ne 1 -or $authData[0] -notmatch '\bTABLE DATA auth users\s') {
         throw 'Unexpected Auth data in archive. Keep archive private and stop.'
@@ -127,7 +161,8 @@ try {
     if ($PostJournal90 -and $cloudBefore -cne (Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$staging,'-f',$cloudInventory) -Connection Staging)) { throw 'Cloud changed during backup.' }
 
     $stagingPassword=$null
-    $localPassword=Read-BackupPassword 'New temporary PostgreSQL password for the local rehearsal cluster'
+    $localPassword=if ($resume) { [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N') }
+                   else { Read-BackupPassword 'New temporary PostgreSQL password for the local rehearsal cluster' }
     if ($localPassword -match '[\x00\r\n]' -or $localPassword -ne $localPassword.Trim()) {
         throw 'Choose a local password without control characters or leading/trailing spaces.'
     }
@@ -153,7 +188,9 @@ try {
     if (Compare-Object $before $restored -SyncWindow 0) { throw 'Restored Auth data or schema inventory differs.' }
     if ($PostJournal90 -and $cloudBefore -cne (Invoke-Pg $psql @('-X','-w','-qAt','-v','ON_ERROR_STOP=1','-d',$loopback,'-f',$cloudInventory) -Connection Local)) { throw 'Restored Cloud fingerprint differs.' }
     $hash=(Get-FileHash -LiteralPath $dump -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($resume -and $hash -ine $sourceHash) { throw 'Archive changed during restore.' }
     [pscustomobject]@{
+        reused_archive=$resume
         status='SELECTIVE_RESTORE_PASS'
         checkpoint=if ($PostJournal90) { '90/true' } else { 'post-jwt' }
         source_server_version_num=$sourceVersion
