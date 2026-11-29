@@ -453,8 +453,20 @@ contrato fonte 2810cd4a-7ef1-449b-a064-68b644bead09 no evento 56. A retomada
 usa os IDs do recibo PLANNED, valida o contrato persistido e começa pela
 submissão fonte. A execução da retomada requer autorização específica.
 
+Em 29/11/2026, auditoria independente somente leitura confirmou 75/true,
+eventos contíguos e a ordem revoke (74) → finish (75). A fixture fonte
+terminou INCOMPLETE. As fixtures determinística e concorrente terminaram
+INCONCLUSIVE/policy_set_changed. Os três leases ficaram completed, fence 1,
+sem attempt, com outcome legado INCONCLUSIVE e report igual ao result.
+Ambas as policies estão revoked. As cinco fixtures anteriores mantêm os
+estados, fences, attempts e resultados auditados. A ordem finish → revoke
+continua comprovada apenas em simulação.
+
+Próximo gate: isolamento e remoção de membership com JWT válido. Ver
+`ops/vercel-pilot/staging/MEMBERSHIP_JWT_ISOLATION.md`. Execução depende
+de autorização específica e mantém a Private Alpha bloqueada.
+
 Controles 6.4 ainda pendentes, sem repetir os ciclos já comprovados:
-execução operacional do gate de revogação preparado acima;
 falsificação/replay conflitante de digest/HEAD/identidade; remoção de membership
 com JWT ainda válido; negativas cross-project e escrita direta para as operações
 restantes; correction authorization/budget; e backup/restore pós-journal 55.
