@@ -559,8 +559,45 @@ Backup seletivo pós-90 preparado com `Backup-ReivroStaging.ps1 -PostJournal90`.
 Mantém a origem PostgreSQL 17 somente para leitura, restaura em um novo
 cluster PostgreSQL 19 em loopback e compara fingerprints Cloud/Auth na
 origem antes/depois e na restauração. Auditoria pós-90 aprovada na origem.
-A execução no Windows e o novo recibo SELECTIVE_RESTORE_PASS ainda estão
-pendentes. Manter os backups e recibos existentes sob custódia privada.
+O operador confirmou no Windows `SELECTIVE_RESTORE_PASS` em 90/true,
+backup `reivro-staging-20261128-222014-5bd36f0d` e parada correta do
+PostgreSQL local. A retomada reaproveitou o arquivo existente com o kit
+2bdc86b. Archive, hash e recibo permanecem sob custódia privada do operador.
+
+### Encerramento formal da missão 6.4 — 29/11/2026
+
+**APROVADA E ENCERRADA — Control Plane estático no staging. Private Alpha
+bloqueada.** A última auditoria independente em transação somente leitura
+confirmou 90 eventos contíguos e sequência 90/true, nove contratos, onze
+submissões, onze task runs e onze leases, duas correções usadas, duas
+políticas revogadas, seis identidades Auth, quatro memberships sem Viewer A,
+ledger 001–003 e zero transações preparadas. A auditoria anterior por
+fingerprint confirmou preservação das oito fixtures anteriores ao gate
+de correção e reconciliou os 15 eventos de 76 a 90.
+
+- **Staging:** JWTs reais e isolamento, conclusão estática, recuperação e
+  fencing, renew/fail e teto de tentativas, claims concorrentes, corrida
+  renew/fail/finish, idempotência e reentrega, revogação antes de finish,
+  remoção da membership com JWT válido e correção com consumo único e teto
+  de duas autorizações. Resultados HTTP dos operadores e estado durável
+  auditado são evidências distintas.
+- **Local:** regressões Docker de divergência digest/HEAD/identidade,
+  referências entre projetos e grants, com RLS e grants também conferidos
+  no staging por leitura. Ordens concorrentes não observadas no staging
+  permanecem simulações. O primeiro gate de claims comprova um vencedor
+  por estado persistido, com respostas HTTP individuais indisponíveis.
+- **Recuperação:** ensaio seletivo 17 → 19 em loopback confirmado pelo
+  operador no Windows. O escopo Auth é users e estrutura, sem dados de
+  sessões. Não houve recuperação hospedada ou de produção.
+
+Pré-requisitos Private Alpha: demonstrar independência real do Reviewer e
+proteção das credenciais fora do processo do Agent. Validar o transporte
+remoto no escopo aprovado, o protocolo ponta a ponta com cliente real e
+entitlement confirmado, e instalação/recuperação com segunda máquina ou
+participante. Resolver ou documentar os checks GitHub pendentes. Revisar
+incidentes, rollback, quotas, custos e consentimento de feedback e obter
+aprovação explícita do founder. Execução funcional arbitrária permanece
+fora do escopo validado e exige isolamento próprio se vier a ser proposta.
 
 ### Papéis a comprovar com JWTs reais
 
@@ -785,4 +822,5 @@ da referência efetivamente aprovada; nenhum merge é necessário para ler este 
 > alias V1 confirmados por auditoria em staging somente leitura. Preserve a
 > arquitetura, mantenha Private Alpha bloqueada e use o guia pós-003 para
 > preparar a matriz de tarefas com identidades separadas. Auth e RLS legada foram
-> aprovados conforme relato do founder. A fronteira de tarefas permanece pendente.
+> aprovados conforme relato do founder. Missão 6.4 encerrada em 90/true.
+> Retome pelos pré-requisitos da Private Alpha, sem reexecutar gates aceitos.
