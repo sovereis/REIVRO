@@ -3,7 +3,11 @@
 set -euo pipefail
 control_plane=0
 focused_test=
-if [[ "${1:-}" == "--correction-budget" && $# == 1 ]]; then
+if [[ "${1:-}" == "--trust-boundary" && $# == 1 ]]; then
+    focused_test=trust_boundary
+    control_plane=1
+    shift
+elif [[ "${1:-}" == "--correction-budget" && $# == 1 ]]; then
     focused_test=correction_budget
     control_plane=1
     shift

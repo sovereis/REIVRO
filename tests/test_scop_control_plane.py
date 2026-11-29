@@ -66,6 +66,28 @@ def test_roles_direct_writes_and_replay(pg,case):
     assert 'Denied' in call(pg,agent,'read',data,False)
 
 
+def test_trust_boundary(pg, case):
+    agent, _, _, contract, data = case
+    call(pg, agent, 'submit', data)
+    request, lease = claim(pg, data)
+    assert finish(pg, request, lease)['result']['status'] == 'INCOMPLETE'
+    before = pg('select count(*) from reivro_cloud.events;')
+    for principal in (agent, WORKER):
+        for action in ('approve_contract', 'approve_policy', 'authorize_correction'):
+            assert 'Denied task role' in call(pg, principal, action, data, False)
+        assert 'Denied' in pg(f"""
+            begin;
+            set local role authenticated;
+            set local request.jwt.claim.sub='{principal}';
+            select reivro_checks_api.dispatch('approve','{{"repository_id":101,"id":"{contract['id']}"}}');
+            commit;
+        """, valid=False)
+    assert pg('select count(*) from reivro_cloud.events;') == before
+    call(pg, REVIEWER, 'authorize_correction', data)
+    assert pg(f"select actor from reivro_cloud.events where subject='{data['id']}' "
+              "and kind='task_authorize_correction';") == REVIEWER
+
+
 def test_correction_budget(pg, case):
     agent, _, _, _, root = case
 

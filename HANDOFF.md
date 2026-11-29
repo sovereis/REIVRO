@@ -722,6 +722,14 @@ ou navegadores disponíveis na nova conversa.
 
 ## 9. Alpha, clientes reais e roadmap restante
 
+**Missão 6.5, etapa 1:** fronteiras locais de runtime e autoridade SQL
+testadas. Cliente de papel único e procedimento de separação física em
+`ops/vercel-pilot/staging/TRUST_BOUNDARY_6_5.md`. Os probes com marcadores
+sintéticos e a decisão com ator auditável foram exercitados localmente.
+A demonstração com Reviewer humano em dispositivo independente e JWTs
+reais permanece pendente de autorização operacional. Nenhuma chamada ao
+staging nesta etapa. Baseline de referência 90/true. Private Alpha bloqueada.
+
 CLI disponível: init, task approve, verify, review, protect, status, history,
 authorize-correction, revoke, doctor, demo; relatórios humanos em inglês e JSON.
 Instalação Linux limpa, launcher, remoção e demo foram exercitados no mesmo host.
