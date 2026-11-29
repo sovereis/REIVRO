@@ -446,6 +446,13 @@ sucesso sanitizados. Qualquer falha após a primeira escrita interrompe o fluxo 
 executa somente reconciliação read-only. A execução real requer nova autorização
 específica.
 
+O primeiro envio do gate de revogação parou no cliente após o commit da
+aprovação. A RPC retorna id/digest para aprovação e não inclui state.
+A reconciliação somente leitura confirmou 56/true, inventário 6/5/5/5 e
+contrato fonte 2810cd4a-7ef1-449b-a064-68b644bead09 no evento 56. A retomada
+usa os IDs do recibo PLANNED, valida o contrato persistido e começa pela
+submissão fonte. A execução da retomada requer autorização específica.
+
 Controles 6.4 ainda pendentes, sem repetir os ciclos já comprovados:
 execução operacional do gate de revogação preparado acima;
 falsificação/replay conflitante de digest/HEAD/identidade; remoção de membership

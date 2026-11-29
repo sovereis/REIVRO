@@ -11,10 +11,19 @@ checks AS (SELECT jsonb_build_object(
  'third_preserved',(SELECT count(*)=1 FROM old WHERE id=:'third_submission_id'::uuid AND state='running' AND fence=1 AND attempt_id IS NOT NULL AND result IS NULL AND outcome IS NULL AND report IS NULL),
  'fourth_preserved',(SELECT count(*)=1 FROM old WHERE id=:'fourth_submission_id'::uuid AND state='retryable' AND fence=1 AND attempt_id IS NULL AND result IS NULL AND outcome IS NULL AND report IS NULL),
  'fifth_preserved',(SELECT count(*)=1 FROM old WHERE id=:'fifth_submission_id'::uuid AND state='running' AND fence=1 AND attempt_id IS NOT NULL AND result IS NULL AND outcome IS NULL AND report IS NULL),
- 'journal_55',(SELECT count(*)=55 AND min(seq)=1 AND max(seq)=55 FROM reivro_cloud.events),'sequence_55_true',(SELECT last_value=55 AND is_called FROM reivro_cloud.events_seq_seq),
- 'inventory',(SELECT count(*)=5 FROM reivro_cloud.task_contracts) AND (SELECT count(*)=5 FROM reivro_cloud.task_submissions) AND (SELECT count(*)=5 FROM reivro_cloud.runs WHERE task_submission_id IS NOT NULL) AND (SELECT count(*)=5 FROM reivro_cloud.execution_leases),
+ 'journal_55',(SELECT count(*)=55+:'resume_journal56'::int AND min(seq)=1 AND max(seq)=55+:'resume_journal56'::int FROM reivro_cloud.events),'sequence_55_true',(SELECT last_value=55+:'resume_journal56'::int AND is_called FROM reivro_cloud.events_seq_seq),
+ 'inventory',(SELECT count(*)=5+:'resume_journal56'::int FROM reivro_cloud.task_contracts) AND (SELECT count(*)=5 FROM reivro_cloud.task_submissions) AND (SELECT count(*)=5 FROM reivro_cloud.runs WHERE task_submission_id IS NOT NULL) AND (SELECT count(*)=5 FROM reivro_cloud.execution_leases),
  'no_policy_or_correction',(SELECT count(*)=0 FROM reivro_cloud.task_policies) AND (SELECT count(*)=0 FROM reivro_cloud.task_corrections),
- 'new_ids_absent',NOT EXISTS(SELECT FROM reivro_cloud.task_contracts WHERE id IN (:'source_contract_id'::uuid,:'det_contract_id'::uuid,:'race_contract_id'::uuid)) AND NOT EXISTS(SELECT FROM reivro_cloud.task_submissions WHERE id IN (:'source_submission_id'::uuid,:'det_submission_id'::uuid,:'race_submission_id'::uuid)) AND NOT EXISTS(SELECT FROM reivro_cloud.task_policies WHERE id IN (:'policy1_id'::uuid,:'policy2_id'::uuid)),
+ 'new_ids_absent',NOT EXISTS(SELECT FROM reivro_cloud.task_contracts WHERE (id IN (:'det_contract_id'::uuid,:'race_contract_id'::uuid) OR (:'resume_journal56'::int=0 AND id=:'source_contract_id'::uuid))) AND NOT EXISTS(SELECT FROM reivro_cloud.task_submissions WHERE id IN (:'source_submission_id'::uuid,:'det_submission_id'::uuid,:'race_submission_id'::uuid)) AND NOT EXISTS(SELECT FROM reivro_cloud.task_policies WHERE id IN (:'policy1_id'::uuid,:'policy2_id'::uuid)),
+ 'recovery_contract', (:'resume_journal56'::int=0 OR EXISTS(
+     SELECT 1 FROM reivro_cloud.events e JOIN p ON p.id=e.project_id
+     JOIN reivro_cloud.task_contracts c ON (c.project_id,c.id)=(e.project_id,e.subject)
+     JOIN reivro_cloud.memberships m ON (m.project_id,m.user_id)=(e.project_id,e.actor)
+     CROSS JOIN contract_doc d
+     WHERE e.seq=56 AND e.kind='task_approve_contract' AND m.role='reviewer'
+       AND c.id=:'source_contract_id'::uuid AND c.version=1 AND c.document=d.document
+       AND c.digest=encode(sha256(convert_to(d.document::text,'UTF8')),'hex')
+       AND NOT EXISTS(SELECT FROM reivro_cloud.task_submissions s WHERE (s.project_id,s.contract_id)=(c.project_id,c.id)))),
  'no_prepared_xacts',(SELECT count(*)=0 FROM pg_prepared_xacts),
  'dispatch_fingerprints',(SELECT md5(prosrc)='3c56d88c40c4a66f564fa4d51fca0930' FROM pg_proc WHERE oid='reivro_cloud.task_dispatch(text,jsonb)'::regprocedure) AND (SELECT md5(prosrc)='e76a6ec5da5b3a2d9122cbd20e52f9d8' FROM pg_proc WHERE oid='reivro_cloud.execution_dispatch(text,jsonb,uuid)'::regprocedure)
 ) value)
