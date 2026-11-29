@@ -1,5 +1,6 @@
 """Real disposable PostgreSQL; Auth claims here are synthetic, never hosted JWTs."""
 from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import json
 from uuid import uuid4
 
@@ -63,6 +64,72 @@ def test_roles_direct_writes_and_replay(pg,case):
     assert 'duplicate key' in call(pg,REVIEWER,'approve_contract',contract,False)
     pg(f"delete from reivro_cloud.memberships where user_id='{agent}';")
     assert 'Denied' in call(pg,agent,'read',data,False)
+
+
+def test_correction_budget(pg, case):
+    agent, _, _, _, root = case
+
+    def incomplete(data):
+        request, lease = claim(pg, data)
+        assert finish(pg, request, lease)['result']['status'] == 'INCOMPLETE'
+
+    def child(parent, head):
+        return {**parent, 'parent': parent['id'], 'id': str(uuid4()), 'head_sha': head * 40}
+
+    call(pg, agent, 'submit', root)
+    incomplete(root)
+    assert 'Denied task role' in call(pg, agent, 'authorize_correction', root, False)
+    assert 'not authorized' in call(pg, agent, 'submit', child(root, 'c'), False)
+    assert 'ERROR:' in call(pg, OTHER, 'authorize_correction', {**root, 'repository_id': 102}, False)
+    assert call(pg, REVIEWER, 'authorize_correction', root)['id'] == root['id']
+    assert 'duplicate key' in call(pg, REVIEWER, 'authorize_correction', root, False)
+
+    candidates = [child(root, 'c'), child(root, 'd')]
+    barrier = Barrier(2, timeout=5)
+
+    def compete(data):
+        payload = json.dumps(data)
+        barrier.wait()
+        raw = pg(f"""
+            begin;
+            set local role authenticated;
+            set local request.jwt.claim.sub='{agent}';
+            do $test$ begin
+              perform reivro_checks_api.task_dispatch('submit','{payload}'::jsonb);
+            exception when insufficient_privilege then
+              if sqlerrm <> 'Correction not authorized' then raise; end if;
+            end $test$;
+            commit;
+        """)
+        assert raw == ''
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(compete, candidates))
+    winner = pg(f"select id from reivro_cloud.task_submissions where parent='{root['id']}';")
+    assert winner in {data['id'] for data in candidates}
+    first = next(data for data in candidates if data['id'] == winner)
+    assert call(pg, agent, 'submit', first)['state'] == 'duplicate'
+    assert 'not authorized' in call(pg, agent, 'submit', child(root, 'e'), False)
+    assert 'duplicate key' in call(pg, REVIEWER, 'authorize_correction', root, False)
+
+    incomplete(first)
+    assert call(pg, REVIEWER, 'authorize_correction', first)['id'] == first['id']
+    second = child(first, 'f')
+    assert call(pg, agent, 'submit', second)['id'] == second['id']
+    incomplete(second)
+    assert 'Correction budget exhausted' in call(pg, REVIEWER, 'authorize_correction', second, False)
+
+    ids = ','.join(f"'{data['id']}'::uuid" for data in (root, first, second))
+    assert pg(f"select count(*) from reivro_cloud.task_corrections "
+              f"where submission in ({ids}) and used;") == '2'
+    assert pg(f"select count(*) from reivro_cloud.task_corrections where submission in ({ids});") == '2'
+    for kind, actor, subjects in (
+        ('task_authorize_correction', REVIEWER, (root, first)),
+        ('task_submit', agent, (root, first, second)),
+    ):
+        events = pg(f"select actor,subject from reivro_cloud.events "
+                    f"where kind='{kind}' and subject in ({ids}) order by seq;")
+        assert events.splitlines() == [f"{actor}|{data['id']}" for data in subjects]
 
 
 def test_advanced_isolation(pg, case):

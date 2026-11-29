@@ -497,7 +497,7 @@ interrompe o lote para reconciliação somente leitura. Qualquer chamada que
 possa escrever no staging exige autorização específica.
 
 Controles 6.4 ainda pendentes, sem repetir os ciclos já comprovados:
-correction authorization/budget e backup/restore atualizado pós-journal 75.
+validação hospedada de correction authorization/budget e backup/restore atualizado pós-journal 75.
 Cada operação que possa gravar no staging exige autorização separada.
 
 Em 29/11/2026, o gate agrupado de isolamento passou localmente em
@@ -515,6 +515,23 @@ escrita de tabela/coluna para anon/authenticated nos schemas auditados e ACL
 do task_dispatch conforme esperado. Journal 75/true, quatro memberships
 sem Viewer A, inventário 8/8/8/8 e duas policies revogadas. Os novos probes
 de RPC foram executados apenas no harness local, com identidades sintéticas.
+
+Em 29/11/2026, o gate local de Correction Authorization e Budget passou em
+PostgreSQL 17 descartável. Usar
+`bash scripts/test-firewall-staging.sh --correction-budget` para rodar só
+essa regressão. O Reviewer autoriza uma submissão elegível e o Agent pode
+consumir a autorização uma vez. Duas submissões distintas partiram da mesma
+barreira, com uma única filha persistida e a outra negada. Replay exato
+retorna duplicate sem novo evento. Reautorização, consumo sem autorização,
+consumo após uso e vínculo cross-project foram negados. O terceiro pedido de
+autorização no mesmo contrato foi negado. As duas autorizações usadas ficaram
+vinculadas às submissões e reconciliadas com os eventos e os atores esperados.
+
+O preflight `ops/vercel-pilot/staging/preflight_staging_correction_budget.sql`
+passou em transação somente leitura: dispatcher conhecido, nenhum registro
+ou evento de autorização de correção, journal 75/true, oito fixtures, quatro
+memberships e duas políticas revogadas. O gate hospedado permanece pendente
+de autorização operacional específica e deve usar fixture independente.
 
 ### Papéis a comprovar com JWTs reais
 
