@@ -462,9 +462,39 @@ Ambas as policies estão revoked. As cinco fixtures anteriores mantêm os
 estados, fences, attempts e resultados auditados. A ordem finish → revoke
 continua comprovada apenas em simulação.
 
-Próximo gate: isolamento e remoção de membership com JWT válido. Ver
-`ops/vercel-pilot/staging/MEMBERSHIP_JWT_ISOLATION.md`. Execução depende
-de autorização específica e mantém a Private Alpha bloqueada.
+Em 29/11/2026, o operador confirmou `MEMBERSHIP_ISOLATION_OPERATIONAL_PASS`
+com o mesmo JWT do Viewer A: Auth 200 e leitura RPC 403/42501 após a
+remoção. Os controles dos reviewers passaram conforme o operador.
+Auditoria independente em transação somente leitura confirmou quatro
+memberships: reviewer, worker e agent em A, reviewer em B. Viewer A está
+ausente. Inventário 8/8/8/8, com IDs e estados operacionais das oito fixtures
+compatíveis com a auditoria anterior, duas políticas revogadas e journal
+contíguo 75/true. A comparação integral por fingerprint foi feita pelo
+runner operacional. O snapshot privado `viewer-a-membership-before-removal.json`
+permanece sob custódia do operador em REIVRO-Backups. Restauração requer
+autorização separada. Private Alpha continua bloqueada.
+
+Próximo gate de isolamento, preparado para revisão:
+
+1. Agrupar em teste local dos validadores as divergências de digest, HEAD e
+   identidade, um campo por caso, com dados sintéticos. Exigir rejeição
+   antes de qualquer mutação. Para replay, cobrir HEAD e identidade se
+   ainda não comprovados e reaproveitar a evidência anterior de idempotência
+   para o caso de payload conflitante já exercitado.
+2. Revisar, somente por leitura, o escopo de projeto nas RPCs restantes
+   que resolvem contrato, submissão, run ou decisão. Priorizar operações
+   ainda sem cobertura. O controle positivo em B e a negação da leitura
+   em A pelo Reviewer B já foram exercitados no gate de membership.
+3. Consolidar grants efetivos, privilégios de coluna, RLS e exposição de
+   tabelas/views para verificar escrita direta. Exercitar a negação em
+   regressão local com papéis de aplicação e dados sintéticos.
+
+Reusar classificador sanitizado e snapshot do gate de membership, com
+um preflight e um postcheck por lote. Comparar journal/sequence 75/true,
+quatro memberships, oito fixtures e duas policies. Resposta HTTP isolada
+não substitui a comparação do estado. Divergência ou resposta incerta
+interrompe o lote para reconciliação somente leitura. Qualquer chamada que
+possa escrever no staging exige autorização específica.
 
 Controles 6.4 ainda pendentes, sem repetir os ciclos já comprovados:
 falsificação/replay conflitante de digest/HEAD/identidade; remoção de membership
