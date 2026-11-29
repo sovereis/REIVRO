@@ -65,6 +65,44 @@ def test_roles_direct_writes_and_replay(pg,case):
     assert 'Denied' in call(pg,agent,'read',data,False)
 
 
+def test_advanced_isolation(pg, case):
+    agent, _, second_agent, contract, data = case
+    pg(f"insert into reivro_cloud.memberships values"
+       f"('10000000-0000-0000-0000-000000000001','{second_agent}','agent'),"
+       f"('10000000-0000-0000-0000-000000000002','{second_agent}','agent');")
+    call(pg, agent, 'submit', data)
+    request, lease = claim(pg, data)
+
+    def snapshot():
+        tables = ('task_contracts', 'task_submissions', 'runs', 'execution_leases',
+                  'task_policies', 'task_corrections', 'events', 'memberships')
+        return tuple(pg(f"select coalesce(jsonb_agg(j order by j)::text,'[]') "
+                        f"from (select to_jsonb(t) j from reivro_cloud.{table} t) q;")
+                     for table in tables)
+
+    before = snapshot()
+    for action in ('confirm', 'approve_policy', 'authorize_correction'):
+        payload = {**data, 'repository_id': 102, 'source': data['id']}
+        assert 'ERROR:' in call(pg, OTHER, action, payload, False)
+    assert 'Denied submission owner' in call(pg, second_agent, 'submit', data, False)
+    assert 'no rows' in call(pg, second_agent, 'submit', {**data, 'repository_id': 102}, False)
+    assert 'identity mismatch' in call(pg, WORKER, 'claim', {**request, 'digest': '0'*64}, False)
+    for field, value in (('head_sha', 'e'*40), ('base_sha', 'f'*40), ('digest', '0'*64)):
+        assert 'Invalid authoritative result' in finish(pg, {**request, field: value}, lease, valid=False)
+    assert 'Invalid contract' in call(pg, REVIEWER, 'approve_contract',
+                                      {**contract, 'id': str(uuid4()), 'digest': '0'*64}, False)
+    assert snapshot() == before
+    assert pg("""
+        select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace
+        cross join pg_roles r
+        where n.nspname in ('reivro_cloud','reivro_checks_api')
+          and c.relkind in ('r','p','v','m','f')
+          and r.rolname in ('anon','authenticated')
+          and (has_table_privilege(r.oid,c.oid,'INSERT,UPDATE,DELETE,TRUNCATE')
+               or has_any_column_privilege(r.oid,c.oid,'INSERT,UPDATE'));
+    """) == '0'
+
+
 def test_leases_head_binding_crash_and_recovery(pg,case):
     agent,_,_,_,data=case
     call(pg,agent,'submit',data)

@@ -497,11 +497,24 @@ interrompe o lote para reconciliação somente leitura. Qualquer chamada que
 possa escrever no staging exige autorização específica.
 
 Controles 6.4 ainda pendentes, sem repetir os ciclos já comprovados:
-falsificação/replay conflitante de digest/HEAD/identidade; remoção de membership
-com JWT ainda válido; negativas cross-project e escrita direta para as operações
-restantes; correction authorization/budget; e backup/restore pós-journal 55.
-Cada controle exige autorização separada. Não alterar as cinco fixtures já
-auditadas.
+correction authorization/budget e backup/restore atualizado pós-journal 75.
+Cada operação que possa gravar no staging exige autorização separada.
+
+Em 29/11/2026, o gate agrupado de isolamento passou localmente em
+PostgreSQL 17 descartável sem rede. Reproduzir com
+`bash scripts/test-firewall-staging.sh --advanced-isolation` (Docker e pytest).
+O lote dedicado cobre divergências de digest e de identidade da revisão, HEAD
+divergente no finish, replay por outro titular e vínculos cross-project de
+submissão, confirmação, aprovação de política e autorização de correção.
+O snapshot local permaneceu idêntico após as negativas. Os casos antigos
+de replay HEAD e remoção do Viewer A não foram repetidos.
+
+`ops/vercel-pilot/staging/audit_advanced_isolation.sql` passou no staging em
+transação READ ONLY: RLS nas tabelas Cloud, ausência de grants diretos de
+escrita de tabela/coluna para anon/authenticated nos schemas auditados e ACL
+do task_dispatch conforme esperado. Journal 75/true, quatro memberships
+sem Viewer A, inventário 8/8/8/8 e duas policies revogadas. Os novos probes
+de RPC foram executados apenas no harness local, com identidades sintéticas.
 
 ### Papéis a comprovar com JWTs reais
 

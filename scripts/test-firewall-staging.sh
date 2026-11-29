@@ -2,7 +2,12 @@
 # Disposable PostgreSQL only. Does not use remote DB URLs or Supabase credentials.
 set -euo pipefail
 control_plane=0
-if [[ "${1:-}" == "--control-plane" && $# == 1 ]]; then
+isolation=0
+if [[ "${1:-}" == "--advanced-isolation" && $# == 1 ]]; then
+    isolation=1
+    control_plane=1
+    shift
+elif [[ "${1:-}" == "--control-plane" && $# == 1 ]]; then
     control_plane=1
     shift
 fi
@@ -85,6 +90,9 @@ if (( $# == 2 )); then
     version=1
     if [[ "$1" == "--benchmark-v2" ]]; then version=2; fi
     REIVRO_BENCHMARK_VERSION="$version" REIVRO_BENCHMARK_OUTPUT="$output" REIVRO_LOCAL_TEST_POSTGRES="$name"         PYTHONDONTWRITEBYTECODE=1 "${PYTHON:-python}" -m pytest -q tests/test_scop_effectiveness_benchmark.py -k effectiveness_benchmark
+elif (( isolation )); then
+    REIVRO_LOCAL_TEST_POSTGRES="$name" PYTHONDONTWRITEBYTECODE=1 "${PYTHON:-python}" \
+        -m pytest -q tests/test_scop_control_plane.py -k advanced_isolation
 else
     extra_tests=()
     if (( control_plane )); then extra_tests+=(tests/test_scop_control_plane.py); fi
