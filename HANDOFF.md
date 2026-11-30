@@ -730,6 +730,14 @@ A demonstração com Reviewer humano em dispositivo independente e JWTs
 reais permanece pendente de autorização operacional. Nenhuma chamada ao
 staging nesta etapa. Baseline de referência 90/true. Private Alpha bloqueada.
 
+**6.5.1 — decisão atual:** validação móvel retirada do escopo. O gate usa
+três sessões isoladas em host confiável, com fixture fixada no cliente
+e SQL read-only para checkpoints 90, 91 e 92. Ver
+`ops/vercel-pilot/staging/OPERATIONAL_TRUST_BOUNDARY_651.md`. Auditoria de
+90 passou e ambos os IDs estão ausentes. Testes offline e Docker passaram.
+A fronteira do host do operador e o gate com JWTs reais ainda precisam
+ser demonstrados. A preparação realizou somente leituras no staging.
+
 CLI disponível: init, task approve, verify, review, protect, status, history,
 authorize-correction, revoke, doctor, demo; relatórios humanos em inglês e JSON.
 Instalação Linux limpa, launcher, remoção e demo foram exercitados no mesmo host.

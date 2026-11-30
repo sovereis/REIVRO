@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Agent','Reviewer','Worker')][string]$Role,
     [Parameter(Mandatory)][string]$RequestPath,
+    [switch]$Gate651,
     [switch]$Execute
 )
 Set-StrictMode -Version Latest
@@ -34,7 +35,12 @@ foreach ($name in @('Read-Hidden','Sha256','Login','Send-Raw','Json')) {
     if ($null -eq $fn) { throw 'Missing shared client helper' }
     . ([scriptblock]::Create($fn.Extent.Text))
 }
-$payload = Json $inputDoc.action $inputDoc.request
+if ($Gate651) {
+    . (Join-Path $PSScriptRoot 'ReivroTrustBoundary651.ps1')
+    $payload = Get-Reivro651Payload $Role $inputDoc
+} else {
+    $payload = Json $inputDoc.action $inputDoc.request
+}
 $hash = Sha256 $payload
 Write-Output "role=$Role action=$($inputDoc.action) subject=$($inputDoc.request.id) sha256=$hash"
 if (-not $Execute) { return }
@@ -67,10 +73,12 @@ try {
     $script:client.DefaultRequestHeaders.Add('apikey',$key)
     $key = $null
     $identity = Login $Role ((Read-Hidden "$Role email").Trim()) (Read-Hidden "$Role password")
-    if ($identity.Id -ne [guid]$policy.Id -or
+    if ($Gate651) { Assert-Reivro651Identity $policy.Id $identity }
+    elseif ($identity.Id -ne [guid]$policy.Id -or
         $identity.Token -cnotmatch '^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2}$') { throw 'Unexpected identity' }
     $response = Send-Raw $identity.Token $payload $inputDoc.action
     if (-not $response.Success) { throw "RPC HTTP $($response.Status)" }
+    if ($Gate651) { Assert-Reivro651Response $Role $response.Body }
     Write-Output "RPC HTTP $($response.Status) actor=$($identity.Id) sha256=$hash"
     # The worker needs claim scope and fence to continue. Keep stdout inside its own boundary.
     if ($Role -eq 'Worker' -or $inputDoc.action -ceq 'read') {
