@@ -738,6 +738,12 @@ e SQL read-only para checkpoints 90, 91 e 92. Ver
 A fronteira do host do operador e o gate com JWTs reais ainda precisam
 ser demonstrados. A preparação realizou somente leituras no staging.
 
+**Core Consolidation, etapa 1:** ensaio integrado local de duas revisões Git
+com VERIFY, política versionada e persistência no Control Plane descartável.
+Inventário, modo de reprodução e limites em
+`docs/CORE_CONSOLIDATION_STAGE1.md`. Ensaio com papéis sintéticos; a rodada
+com Codex e Reviewer humano independentes continua pendente.
+
 CLI disponível: init, task approve, verify, review, protect, status, history,
 authorize-correction, revoke, doctor, demo; relatórios humanos em inglês e JSON.
 Instalação Linux limpa, launcher, remoção e demo foram exercitados no mesmo host.

@@ -1,11 +1,17 @@
 """Real disposable PostgreSQL; Auth claims here are synthetic, never hosted JWTs."""
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+import os
+import subprocess
 from threading import Barrier
 import json
 from uuid import uuid4
 
 import pytest
 from test_scop_firewall_checks import pg, WORKER, REVIEWER, OTHER
+from server import scop_task_policy as task_policy
+from server.scop_task_cloud_verify import build_result, policy_path
+from server.scop_task_verification import GitObjects
 
 
 def call(pg, who, action, data, valid=True):
@@ -64,6 +70,115 @@ def test_roles_direct_writes_and_replay(pg,case):
     assert 'duplicate key' in call(pg,REVIEWER,'approve_contract',contract,False)
     pg(f"delete from reivro_cloud.memberships where user_id='{agent}';")
     assert 'Denied' in call(pg,agent,'read',data,False)
+
+
+def test_core_consolidation(pg, tmp_path):
+    """Integration rehearsal: real Git and SQL, synthetic approvals and roles."""
+    env = {"PATH": os.defpath, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+           "GIT_AUTHOR_NAME": "Local test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
+           "GIT_COMMITTER_NAME": "Local test", "GIT_COMMITTER_EMAIL": "test@example.invalid"}
+
+    def git(*args):
+        return subprocess.check_output(
+            ["/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-C", str(tmp_path), *args],
+            env=env, text=True, timeout=5).strip()
+
+    def commit(message):
+        git("add", "--", ".")
+        git("commit", "-qm", message)
+        return objects.head()
+
+    def digest(document):
+        literal = json.dumps(document).replace("'", "''")
+        return pg(f"select encode(sha256(convert_to('{literal}'::jsonb::text,'UTF8')),'hex');")
+
+    agent = str(uuid4())
+    pg(f"insert into auth.users values('{agent}'); "
+       f"insert into reivro_cloud.memberships values('10000000-0000-0000-0000-000000000001','{agent}','agent');")
+    git("init", "-q", "--template=", "--object-format=sha1")
+    objects = GitObjects(tmp_path)
+    source = tmp_path / "summary.py"
+    source.write_text("def total(values):\n    return sum(values)\n")
+    base = commit("Initialize disposable repository")
+
+    def verify_revision(base_sha, criterion, source_code, pr):
+        task_id, event_id = str(uuid4()), str(uuid4())
+        contract = {"version": 1, "project": "example/fixture", "task_id": task_id,
+                    "base_sha": base_sha, "objective": "Verify independently approved Git criteria.",
+                    "allowed_paths": ["guide.md", "summary.py"], "protected_paths": [],
+                    "criteria": [criterion]}
+        scope = {"repository_id": 101}
+        pinned = digest(contract)
+        call(pg, REVIEWER, "approve_contract", {**scope, "id": task_id, "version": 1,
+                                                "document": contract, "digest": pinned})
+        source.write_text(source_code)
+        head = commit(f"Change summary implementation {pr}")
+        submission = {"version": 1, "agent": "codex", "project": "example/fixture",
+                      "task_id": task_id, "event_id": event_id, "head_sha": head, "pr": pr}
+        request = {**scope, "id": event_id, "contract_id": task_id, "version": 1,
+                   "digest": pinned, "head_sha": head}
+        call(pg, agent, "submit", request)
+        work = {**request, "installation_id": 201, "repository": "example/fixture",
+                "base_ref": "main", "base_sha": base_sha, "pr": pr,
+                "verifier": "task-completion-v1", "delivery": event_id}
+        lease = call(pg, WORKER, "claim", work)
+        with pytest.raises(ValueError, match="do not match"):
+            build_result(lease, {**submission, "head_sha": base_sha}, objects)
+        if lease["policy_set"]:
+            damaged = [{**entry, "digest": "0" * 64} for entry in lease["policy_set"]]
+            with pytest.raises(ValueError, match="Policy digest mismatch"):
+                build_result({**lease, "policy_set": damaged}, submission, objects)
+            original_blob = objects.blob
+            try:
+                objects.blob = lambda commit_sha, path, **options: (
+                    False if path == policy_path(lease["policy_set"][0]["id"])
+                    else original_blob(commit_sha, path, **options))
+                with pytest.raises(ValueError, match="artifact unavailable at BASE"):
+                    build_result(lease, submission, objects)
+            finally:
+                objects.blob = original_blob
+        result = build_result(lease, submission, objects)
+        call(pg, WORKER, "finish", {**work, **{key: lease[key] for key in ("run_id", "attempt_id", "fence")},
+                                   "result": result})
+        persisted = call(pg, REVIEWER, "read", request)["result"]
+        assert persisted == result
+        return event_id, head, contract, persisted
+
+    first, first_head, contract, observed = verify_revision(
+        base, {"kind": "exists", "path": "guide.md"},
+        "def total(values):\n    return sum(values, 0)\n", 1)
+    assert observed["status"] == "INCOMPLETE"
+    predicate, paths = task_policy.from_failure(contract, observed["evidence"]["assessment"], criterion_index=0)
+    source_keys = [task_policy.failure_key(contract["project"], predicate, path) for path in paths]
+    policy = str(uuid4())
+    approval = {"repository_id": 101, "id": policy, "source": first,
+                "document": predicate, "digest": digest(predicate)}
+    assert "Denied" in call(pg, agent, "confirm", {"repository_id": 101, "id": first}, False)
+    assert "Denied" in call(pg, agent, "approve_policy", approval, False)
+    assert "Denied" in call(pg, WORKER, "approve_policy", approval, False)
+    call(pg, REVIEWER, "confirm", {"repository_id": 101, "id": first})
+    call(pg, REVIEWER, "approve_policy", approval)
+
+    # Version the approved predicate bytes, as stored by PostgreSQL.
+    manifest = pg(f"select document::text from reivro_cloud.task_policies where id='{policy}';")
+    assert sha256(manifest.encode("ascii")).hexdigest() == approval["digest"]
+    path = policy_path(policy)
+    (tmp_path / path).parent.mkdir(parents=True)
+    (tmp_path / path).write_bytes(manifest.encode("ascii"))
+    approved_base = commit("Version the approved policy")
+    assert objects.blob(approved_base, path, digest=True) == approval["digest"]
+    second, second_head, _, repeated = verify_revision(
+        approved_base, {"kind": "exists", "path": "summary.py"},
+        "def total(values):\n    return sum(value for value in values)\n", 2)
+    assert first != second and first_head != second_head
+    assert repeated["evidence"]["assessment"]["status"] == "VERIFIED"
+    assert repeated["status"] == "POLICY_VIOLATION"
+    assert repeated["evidence"]["violated_policies"] == [{"id": policy, "failure_keys": source_keys}]
+    assert pg(f"select source from reivro_cloud.task_policies where id='{policy}';") == first
+    assert pg(f"select actor from reivro_cloud.events where kind='task_approve_policy' and subject='{policy}';") == REVIEWER
+    print(f"LOCAL_REHEARSAL first={first_head} second={second_head} policy_commit={approved_base} "
+          f"policy_sha256={approval['digest']} first_evidence={observed['evidence']['digest']} "
+          f"second_evidence={repeated['evidence']['digest']}")
 
 
 def test_trust_boundary(pg, case):

@@ -3,7 +3,11 @@
 set -euo pipefail
 control_plane=0
 focused_test=
-if [[ "${1:-}" == "--trust-boundary" && $# == 1 ]]; then
+if [[ "${1:-}" == "--core-consolidation" && $# == 1 ]]; then
+    focused_test=core_consolidation
+    control_plane=1
+    shift
+elif [[ "${1:-}" == "--trust-boundary" && $# == 1 ]]; then
     focused_test=trust_boundary
     control_plane=1
     shift
