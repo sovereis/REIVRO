@@ -74,3 +74,50 @@ manifesto. Quando a verificação local passar, reconciliar esse resultado
 com o roteiro operacional 6.5.1. O uso hospedado exige a qualificação das
 sessões reais e autorização própria para os eventos 91 e 92. Private Alpha
 continua bloqueada.
+
+## Auditoria de encerramento — 30/11/2026
+
+**Aceite técnico local:** `06c3431b34f7ad4936da33d14859bfb0fe17caa8`.
+Handoff 5a25c03 e núcleo e280fa4 são ancestrais. Git fsck passou e as
+migrations 001–003 são byte a byte iguais às do núcleo. O incremento
+reaproveita Agent Integration, VERIFY Git, predicados do Firewall e as
+RPCs existentes do Control Plane. O Secure Runner foi coberto na suíte
+legada. Nenhuma conexão com staging foi necessária para esta auditoria,
+e 90/true segue como baseline registrada.
+
+- **Evidência:** execução de auditoria confirmou o digest PostgreSQL
+  `ee1f115d751492674ec527830a204d1b165e5c09f9bcf00491ed83fb3ccbccf1`
+  no manifesto versionado em BASE. O resultado produzido pelo Worker
+  coincide com a leitura persistida, com HEADs distintos e a mesma
+  chave de falha. Uma sondagem com commits Git descartáveis recompôs
+  o SHA-256 da evidência independentemente e repetiu a avaliação com
+  resultado idêntico.
+- **Falhas fechadas:** na sondagem, um byte adicional no manifesto e
+  a ausência do manifesto em BASE foram rejeitados antes de gerar
+  resultado de finish. O harness também rejeita digest do snapshot
+  adulterado e associação incorreta de HEAD. O erro da ponte ainda
+  depende de tratamento pelo chamador. A ponte não coordena retry
+  nem certifica a veracidade de um Worker comprometido.
+- **Autorização e revogação:** regressões locais negaram aprovação por
+  Agent/Worker, preservaram o ator Reviewer, negaram finish após perda
+  de membership do Worker e produziram INCONCLUSIVE quando o snapshot
+  mudou por revogação antes do finish. Sem mudanças nas RPCs ou RLS.
+- **Testes reexecutados no commit:** harness PostgreSQL, **44 passed**.
+  Developer Preview, Agent Integration, VERIFY e Task Firewall,
+  **41 passed, 2 skipped**. Os skips são benchmarks parametrizados por
+  `REIVRO_TASK_BENCHMARK_OUTPUT` e `REIVRO_TASK_FIREWALL_OUTPUT`. Esses
+  destinos não foram definidos porque o aceite é funcional, não uma
+  coleta de medições. Os dois lotes emitiram um aviso de depreciação
+  do plugin AnyIO para pytest, sem falha.
+
+**Publicação preparada, pendente de verificação externa.** A branch
+`feat/core-consolidation-stage-1` ainda não existia no remoto na revisão.
+O workflow do commit reage a PR para main ou execução manual, sem
+trigger push. Os dois `vercel.json` versionados desativam deploy Git,
+mas o conector confirmou um projeto Vercel vinculado ao repositório e
+não expôs a raiz e as regras efetivas de preview. Antes do push,
+confirmar nas configurações efetivas que esta ref não dispara preview,
+build ou workflow cobrável em integrações conectadas. Após a confirmação,
+a ref preparada é `git push origin HEAD:refs/heads/feat/core-consolidation-stage-1`,
+executado nesta branch com o commit documental revisado. Nenhum PR,
+deploy, merge ou push foi executado na auditoria.
